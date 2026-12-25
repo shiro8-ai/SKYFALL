@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#08111c">
+<title>SKYFALL: LAST IMPACT — Flight Protocol</title>
+<style>
+:root{color-scheme:dark;--cyan:#72e4f2;--muted:#8ba0b2;--panel:rgba(7,16,27,.82)}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07101a;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#eaf6ff}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom);display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.panel{background:var(--panel);border:1px solid rgba(114,228,242,.25);border-radius:10px;padding:9px 12px;backdrop-filter:blur(8px);box-shadow:0 8px 30px #0005}
+.brand{font-size:11px;letter-spacing:.18em;color:var(--cyan);font-weight:800}.mission{font-size:12px;color:#e8f5ff;margin-top:4px}
+.stats{display:flex;gap:8px;text-align:right;font-size:11px;color:var(--muted)}.stats b{display:block;color:#fff;font-size:17px;font-variant-numeric:tabular-nums}
+.bottom{display:flex;justify-content:space-between;align-items:end;gap:10px;padding-bottom:12px}
+.objective{max-width:58%;font-size:11px;line-height:1.5;color:#d6e7f2}
+#status{color:var(--cyan);font-weight:700;letter-spacing:.08em}
+#controls{display:flex;gap:10px;pointer-events:auto}
+.pad{width:64px;height:64px;border-radius:50%;border:1px solid #72e4f288;background:#0b2030bb;color:#eaffff;font-size:22px;touch-action:none;user-select:none}
+.pad:active{background:#1b5364}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:22px;background:linear-gradient(180deg,#07101ac9,#07101af2);z-index:5}
+.card{width:min(520px,100%);padding:26px;border:1px solid #72e4f255;border-radius:18px;background:linear-gradient(145deg,#132538f2,#08121ff5);box-shadow:0 20px 80px #0009}
+h1{margin:8px 0 2px;font-size:clamp(30px,8vw,52px);letter-spacing:.04em;line-height:1}
+.sub{color:var(--cyan);letter-spacing:.22em;font-size:10px;font-weight:800}
+p{color:#c2d2df;line-height:1.65;font-size:14px}
+button.action{border:0;border-radius:9px;padding:13px 18px;background:#72e4f2;color:#06121c;font-weight:900;letter-spacing:.08em;font-size:13px}
+.small{font-size:11px;color:#8298aa}
+.hidden{display:none!important}
+@media(min-width:800px){.pad{width:58px;height:58px}.objective{font-size:12px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud" class="hidden">
+ <div class="top">
+  <div class="panel"><div class="brand">AEROS // FLIGHT OPERATIONS</div><div class="mission" id="mission">01 / FLIGHT CORRIDOR</div></div>
+  <div class="stats">
+   <div class="panel">SCORE<b id="score">000000</b></div>
+   <div class="panel">HULL<b id="hull">100%</b></div>
+   <div class="panel">TIME<b id="time">90</b></div>
+  </div>
+ </div>
+ <div class="bottom">
+  <div class="panel objective"><div id="status">FLIGHT PATH ACTIVE</div><div id="objective">航路ビーコンを通過し、障害物を回避してください。</div></div>
+  <div id="controls">
+   <button class="pad" id="left" aria-label="左へ">◀</button>
+   <button class="pad" id="right" aria-label="右へ">▶</button>
+  </div>
+ </div>
+</div>
+<div id="overlay">
+ <div class="card" id="intro">
+  <div class="sub">BLACKBOX INTERACTIVE PRESENTS</div>
+  <h1>SKYFALL</h1><div style="font-size:17px;letter-spacing:.25em;color:#b8cbd8">LAST IMPACT</div>
+  <p>都市上空に発生した異常気象と通信障害。コールサイン「ZERO」は、救援ビーコンを回収しながら安全な飛行回廊を確保する。</p>
+  <p>リング状の航路ビーコンを通過してスコアを獲得。赤い障害物を避け、機体を無事に帰投させよう。</p>
+  <p class="small">操作：← → / A D または画面下のボタン。スマートフォン・PC対応。</p>
+  <button class="action" id="start">FLIGHT START</button>
+  <p class="small">架空の航空アクション。攻撃・兵器・実在施設の再現要素はありません。</p>
+ </div>
+ <div class="card hidden" id="result">
+  <div class="sub">MISSION REPORT // ZERO</div><h1 id="resultTitle">FLIGHT COMPLETE</h1>
+  <p id="resultText"></p><p id="resultScore" class="small"></p>
+  <button class="action" id="again">REDEPLOY</button>
+ </div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1, running=false, last=0, score=0, hull=100, time=90, playerX=.5, targetX=.5, objects=[], particles=[], spawn=0, elapsed=0, keys={};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function reset(){score=0;hull=100;time=90;playerX=.5;targetX=.5;objects=[];particles=[];spawn=0;elapsed=0;last=0}
+function start(){reset();running=true;$('overlay').classList.add('hidden');$('hud').classList.remove('hidden');$('mission').textContent='01 / FLIGHT CORRIDOR';$('status').textContent='FLIGHT PATH ACTIVE';$('objective').textContent='航路ビーコンを通過し、障害物を回避してください。';requestAnimationFrame(loop)}
+$('start').onclick=start;$('again').onclick=start;
+function steer(v){targetX=Math.max(.08,Math.min(.92,targetX+v))}
+$('left').addEventListener('pointerdown',e=>{e.preventDefault();steer(-.12)});
+$('right').addEventListener('pointerdown',e=>{e.preventDefault();steer(.12)});
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener('pointermove',e=>{if(e.pointerType==='touch'&&running){targetX=Math.max(.08,Math.min(.92,e.clientX/W))}});
+function spawnObj(){
+ const isRing=Math.random()<.68;
+ objects.push({x:.12+Math.random()*.76,y:-.08,z:0,type:isRing?'ring':'hazard',r:isRing?15+Math.random()*8:13+Math.random()*8,passed:false});
+}
+function burst(x,y,color){for(let i=0;i<9;i++)particles.push({x,y,vx:(Math.random()-.5)*3,vy:(Math.random()-.5)*3,life:25,color})}
+function drawBackground(dt){
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#081321');g.addColorStop(.55,'#10283a');g.addColorStop(1,'#07101a');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant skyline silhouettes
+ for(let layer=0;layer<2;layer++){let base=H*(.38+layer*.12),step=layer?46:67;ctx.fillStyle=layer?'#142b3a':'#102333';for(let x=-step;x<W+step;x+=step){let seed=Math.abs(Math.sin(x*12.31+layer*7.2));let bh=22+seed*(layer?65:110);ctx.fillRect(x,base-bh,step-4,bh);}}
+ // perspective flight corridor
+ ctx.strokeStyle='rgba(114,228,242,.14)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(W*.5,H*.42);ctx.lineTo(0,H);ctx.moveTo(W*.5,H*.42);ctx.lineTo(W,H);for(let i=0;i<7;i++){let y=H*.48+i*i*H*.012;ctx.moveTo(0,y);ctx.lineTo(W,y)}ctx.stroke();
+}
+function drawPlayer(){
+ let x=playerX*W,y=H*.79;
+ ctx.save();ctx.translate(x,y);
+ ctx.shadowColor='#72e4f2';ctx.shadowBlur=18;
+ ctx.fillStyle='#d7f6ff';ctx.beginPath();ctx.moveTo(0,-27);ctx.lineTo(9,8);ctx.lineTo(31,22);ctx.lineTo(29,27);ctx.lineTo(5,20);ctx.lineTo(0,28);ctx.lineTo(-5,20);ctx.lineTo(-29,27);ctx.lineTo(-31,22);ctx.lineTo(-9,8);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#72e4f2';ctx.fillRect(-3,9,6,15);ctx.restore();
+}
+function drawObject(o){
+ const x=o.x*W,y=o.y*H;
+ ctx.save();ctx.translate(x,y);
+ if(o.type==='ring'){ctx.strokeStyle='#72e4f2';ctx.lineWidth=4;ctx.shadowColor='#72e4f2';ctx.shadowBlur=14;ctx.beginPath();ctx.ellipse(0,0,o.r,o.r*.72,0,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#d9fbff';ctx.fillRect(-2,-2,4,4)}
+ else{ctx.fillStyle='#ff657a';ctx.shadowColor='#ff334f';ctx.shadowBlur=15;ctx.beginPath();ctx.moveTo(0,-o.r);ctx.lineTo(o.r*.8,0);ctx.lineTo(0,o.r);ctx.lineTo(-o.r*.8,0);ctx.closePath();ctx.fill()}
+ ctx.restore();
+}
+function finish(success){
+ running=false;$('hud').classList.add('hidden');$('overlay').classList.remove('hidden');$('intro').classList.add('hidden');$('result').classList.remove('hidden');
+ $('resultTitle').textContent=success?'FLIGHT COMPLETE':'FLIGHT ABORTED';
+ $('resultText').textContent=success?'ZERO、全ビーコンの回収を確認。機体は安全圏へ到達しました。帰投プロトコルを開始します。':'機体の損傷が限界に達しました。作戦は中止され、救難信号が送信されました。';
+ $('resultScore').textContent='FINAL SCORE  '+String(score).padStart(6,'0')+'  //  HULL '+Math.max(0,Math.round(hull))+'%';
+}
+function loop(ts){
+ if(!running)return;
+ let dt=Math.min((ts-last)/16.67||1,2);last=ts;elapsed+=dt;
+ if(keys.arrowleft||keys.a)targetX-=.012*dt;if(keys.arrowright||keys.d)targetX+=.012*dt;
+ targetX=Math.max(.08,Math.min(.92,targetX));playerX+=(targetX-playerX)*Math.min(.18*dt,1);
+ spawn-=dt;if(spawn<=0){spawnObj();spawn=30+Math.random()*24}
+ time-=dt/60;if(time<0)time=0;
+ drawBackground(dt);
+ for(let i=objects.length-1;i>=0;i--){let o=objects[i];o.y+=.0062*dt;o.x+=Math.sin(elapsed*.025+i)*.0003;
+  drawObject(o);
+  if(!o.passed&&o.y>.77){o.passed=true;let dx=Math.abs(o.x-playerX)*W;
+   if(dx<o.r+24){if(o.type==='ring'){score+=150;burst(o.x*W,o.y*H,'#72e4f2')}else{hull-=22;burst(o.x*W,o.y*H,'#ff657a')}}else if(o.type==='ring'){score+=25}
+  }
+  if(o.y>1.08)objects.splice(i,1);
+ }
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx;p.y+=p.vy;p.life-=dt;ctx.globalAlpha=Math.max(0,p.life/25);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,3,3);ctx.globalAlpha=1;if(p.life<=0)particles.splice(i,1)}
+ drawPlayer();
+ $('score').textContent=String(score).padStart(6,'0');$('hull').textContent=Math.max(0,Math.round(hull))+'%';$('time').textContent=Math.ceil(time);
+ if(hull<=0){finish(false);return}if(time<=0){finish(true);return}
+ requestAnimationFrame(loop);
+}
+drawBackground(1);drawPlayer();
+})();
+</script>
+</body>
+</html>
